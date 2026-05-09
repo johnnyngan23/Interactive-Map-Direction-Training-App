@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>探險地圖方向學習 (iPad 橫向版)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #f4ecd8;
+            background-image: url('data:image/svg+xml;utf8,<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg"><path d="M10 10c-5 0-5 10 0 10" stroke="rgba(200,180,150,0.3)" fill="none" stroke-width="2"/></svg>');
+            /* 防止移動端過度滾動 */
+            overscroll-behavior-y: none; 
+        }
+        h1, h2, .treasure-font {
+            font-family: 'Ma Shan Zheng', cursive;
+        }
+        
+        .map-container {
+            position: relative;
+            background-color: #e8dbb8;
+            border: 6px solid #8b5a2b;
+            border-radius: 12px;
+            box-shadow: inset 0 0 20px rgba(139, 90, 43, 0.5), 0 8px 16px rgba(0,0,0,0.2);
+            width: 100%;
+            /* 保持 4:3 比例，最適合地圖展示 */
+            aspect-ratio: 4 / 3;
+            overflow: hidden;
+            touch-action: none; /* 關鍵：在地圖區域內禁止瀏覽器默認的滾動和縮放 */
+        }
+
+        .map-container::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-size: 10% 10%;
+            background-image: 
+                linear-gradient(to right, rgba(139, 90, 43, 0.1) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(139, 90, 43, 0.1) 1px, transparent 1px);
+            z-index: 0;
+        }
+
+        .location {
+            position: absolute;
+            width: 12%; /* 使用百分比確保響應式 */
+            height: 12%;
+            transform: translate(-50%, -50%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+
+        .location:hover, .location:active {
+            transform: translate(-50%, -50%) scale(1.15);
+        }
+
+        .location-icon {
+            font-size: clamp(24px, 4vw, 40px);
+            filter: drop-shadow(2px 4px 4px rgba(0,0,0,0.3));
+            line-height: 1;
+        }
+
+        .location-name {
+            background-color: rgba(255, 255, 255, 0.9);
+            padding: 2px 6px;
+            border-radius: 8px;
+            border: 2px solid #8b5a2b;
+            font-weight: bold;
+            font-size: clamp(10px, 1.5vw, 16px);
+            margin-top: 4px;
+            white-space: nowrap;
+            color: #5c3a21;
+        }
+
+        /* 可拖曳的指北針 */
+        #compass {
+            position: absolute;
+            width: clamp(80px, 15vw, 120px);
+            height: clamp(80px, 15vw, 120px);
+            top: 5%;
+            left: 5%;
+            z-index: 100;
+            cursor: grab;
+            filter: drop-shadow(0 8px 12px rgba(0,0,0,0.3));
+        }
+
+        #compass:active {
+            cursor: grabbing;
+        }
+
+        .compass-rose {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            transition: transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1); /* 彈性旋轉動畫 */
+        }
+
+        .dir-label {
+            position: absolute;
+            font-weight: bold;
+            font-size: clamp(12px, 2vw, 16px);
+            color: #fff;
+            background-color: rgba(0,0,0,0.5);
+            border-radius: 50%;
+            width: 1.5em;
+            height: 1.5em;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .dir-n { top: 0%; left: 50%; transform: translate(-50%, -10%); background-color: #e11d48;}
+        .dir-s { bottom: 0%; left: 50%; transform: translate(-50%, 10%); background-color: #1976d2;}
+        .dir-e { right: 0%; top: 50%; transform: translate(10%, -50%); background-color: #388e3c;}
+        .dir-w { left: 0%; top: 50%; transform: translate(-10%, -50%); background-color: #fbc02d;}
+
+        .btn-custom {
+            background: linear-gradient(145deg, #c49a6c, #a87e50);
+            border: 2px solid #6b4423;
+            color: white;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2), inset 0 2px 2px rgba(255,255,255,0.3);
+            transition: all 0.1s;
+        }
+        .btn-custom:active {
+            transform: translateY(2px);
+            box-shadow: 0 1px 2px rgba(0,0,0,0.2), inset 0 2px 4px rgba(0,0,0,0.4);
+        }
+        .btn-custom.active-level {
+            border-color: #fff;
+            box-shadow: 0 0 10px #c49a6c, inset 0 2px 4px rgba(0,0,0,0.4);
+            transform: scale(1.05);
+        }
+
+        .answer-btn {
+            background: white;
+            border: 2px solid #8b5a2b;
+            color: #5c3a21;
+            font-weight: bold;
+            transition: all 0.2s;
+        }
+        .answer-btn:active {
+            transform: scale(0.95);
+            background: #fdf5e6;
+        }
+        /* 避免在觸控設備上 hover 卡住 */
+        @media (hover: hover) {
+            .answer-btn:hover {
+                background: #fdf5e6;
+                transform: scale(1.02);
+            }
+        }
+        .answer-btn.correct {
+            background-color: #4ade80 !important;
+            color: white;
+            border-color: #16a34a;
+        }
+        .answer-btn.wrong {
+            background-color: #f87171 !important;
+            color: white;
+            border-color: #dc2626;
+        }
+    </style>
+</head>
+<body class="p-2 md:p-6 lg:h-screen flex items-center justify-center">
+
+    <!-- 主容器：lg 螢幕以上橫向排列，以下直向排列 -->
+    <div class="w-full max-w-7xl bg-white/80 backdrop-blur-sm rounded-2xl shadow-xl border-4 border-[#8b5a2b] flex flex-col lg:flex-row overflow-hidden lg:h-[90vh]">
+        
+        <!-- 左側/上方：地圖區 -->
+        <div class="w-full lg:w-[60%] p-3 md:p-6 flex flex-col">
+            <header class="text-center mb-4 lg:mb-6">
+                <h1 class="text-2xl md:text-4xl text-[#5c3a21] treasure-font mb-1">🗺️ 方向大師 🧭</h1>
+                <p class="text-sm md:text-base text-gray-700 font-bold">拖動地圖上的指北針，找出正確的方向！</p>
+            </header>
+
+            <div id="map-area" class="map-container relative flex-grow">
+                <!-- 地點圖層 -->
+                <div id="locations-layer" class="absolute inset-0"></div>
+
+                <!-- 可拖曳的指北針 -->
+                <div id="compass">
+                    <div id="compass-rose" class="compass-rose">
+                        <svg viewBox="0 0 100 100" class="w-full h-full drop-shadow-md">
+                            <circle cx="50" cy="50" r="48" fill="#fdf5e6" stroke="#8b5a2b" stroke-width="4"/>
+                            <!-- 羅盤星 -->
+                            <path d="M50 15 L58 42 L85 50 L58 58 L50 85 L42 58 L15 50 L42 42 Z" fill="#c49a6c"/>
+                            <path d="M50 15 L50 50 L42 42 Z" fill="#a87e50"/>
+                            <path d="M85 50 L50 50 L58 42 Z" fill="#a87e50"/>
+                            <path d="M50 85 L50 50 L58 58 Z" fill="#a87e50"/>
+                            <path d="M15 50 L50 50 L42 58 Z" fill="#a87e50"/>
+                            <!-- 北向紅色指針 -->
+                            <path d="M50 15 L58 42 L42 42 Z" fill="#e11d48"/>
+                            <circle cx="50" cy="50" r="4" fill="#8b5a2b"/>
+                        </svg>
+                        <div class="dir-label dir-n">北</div>
+                        <div class="dir-label dir-s">南</div>
+                        <div class="dir-label dir-e">東</div>
+                        <div class="dir-label dir-w">西</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 右側/下方：控制與問答區 -->
+        <div class="w-full lg:w-[40%] bg-[#fdf5e6] p-4 md:p-6 lg:p-8 flex flex-col border-t-4 lg:border-t-0 lg:border-l-4 border-[#8b5a2b] overflow-y-auto">
+            
+            <!-- 難度選擇 -->
+            <div class="flex flex-row justify-center gap-2 md:gap-4 mb-6">
+                <button id="btn-level-1" class="btn-custom flex-1 py-2 md:py-3 rounded-xl font-bold text-sm md:text-lg active-level" onclick="startGame(1)">
+                    難度一<br><span class="text-xs md:text-sm font-normal">(北向朝上)</span>
+                </button>
+                <button id="btn-level-2" class="btn-custom flex-1 py-2 md:py-3 rounded-xl font-bold text-sm md:text-lg opacity-70" onclick="startGame(2)">
+                    難度二<br><span class="text-xs md:text-sm font-normal">(方向隨機旋轉)</span>
+                </button>
+            </div>
+
+            <!-- 問答區 -->
+            <div id="quiz-area" class="flex-grow flex flex-col hidden">
+                <div class="flex justify-between items-center mb-4 pb-2 border-b-2 border-[#d4b895]">
+                    <h3 class="text-lg md:text-xl font-bold text-[#8b5a2b]">第 <span id="q-current" class="text-2xl">1</span> / 5 題</h3>
+                    <div class="text-lg md:text-xl font-bold text-green-600">得分: <span id="score" class="text-2xl">0</span></div>
+                </div>
+                
+                <div class="bg-white p-4 md:p-6 rounded-xl border-2 border-[#d4b895] shadow-inner mb-6 flex-grow flex items-center justify-center">
+                    <div class="text-xl md:text-3xl font-bold text-center text-gray-800 leading-snug" id="question-text">
+                        準備好開始了嗎？
+                    </div>
+                </div>
+
+                <!-- 答案按鈕 -->
+                <div class="grid grid-cols-2 gap-3 md:gap-4 mb-4" id="options-container">
+                    <button class="answer-btn py-3 md:py-4 rounded-xl text-xl md:text-2xl" onclick="checkAnswer('東')">東</button>
+                    <button class="answer-btn py-3 md:py-4 rounded-xl text-xl md:text-2xl" onclick="checkAnswer('南')">南</button>
+                    <button class="answer-btn py-3 md:py-4 rounded-xl text-xl md:text-2xl" onclick="checkAnswer('西')">西</button>
+                    <button class="answer-btn py-3 md:py-4 rounded-xl text-xl md:text-2xl" onclick="checkAnswer('北')">北</button>
+                </div>
+
+                <!-- 結果反饋 -->
+                <div id="feedback-area" class="mt-2 text-center h-20 flex flex-col justify-center hidden">
+                    <p id="feedback-text" class="text-xl md:text-2xl font-bold mb-2"></p>
+                    <button id="next-btn" class="btn-custom mx-auto px-8 py-2 rounded-full text-lg md:text-xl shadow-md w-full md:w-auto" onclick="nextQuestion()">下一題 ➔</button>
+                </div>
+            </div>
+
+            <!-- 結算畫面 -->
+            <div id="result-area" class="flex-grow flex flex-col items-center justify-center text-center hidden">
+                <h2 class="text-4xl md:text-5xl treasure-font text-[#8b5a2b] mb-6">探險完成！</h2>
+                <div class="bg-white p-6 rounded-full border-4 border-[#d4b895] w-32 h-32 md:w-40 md:h-40 flex items-center justify-center mb-6 shadow-lg">
+                    <p class="text-2xl md:text-3xl"><span id="final-score" class="font-bold text-green-600 text-5xl md:text-6xl"></span> <br><span class="text-sm md:text-lg text-gray-500">/ 5 分</span></p>
+                </div>
+                <p id="result-message" class="text-lg md:text-2xl mb-8 font-bold text-gray-700 px-4"></p>
+                <button class="btn-custom w-full md:w-2/3 py-4 rounded-full text-xl md:text-2xl shadow-lg" onclick="resetGame()">再次探險 🔄</button>
+            </div>
+            
+            <!-- 初始提示畫面 -->
+            <div id="intro-area" class="flex-grow flex flex-col items-center justify-center text-center">
+                <div class="text-6xl mb-4">🧭</div>
+                <h3 class="text-2xl font-bold text-[#8b5a2b] mb-2">歡迎來到方向探險</h3>
+                <p class="text-gray-600 text-lg">請選擇上方的難度，點擊開始按鈕進行測驗。</p>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // 坐標系統：百分比 (0-100%)
+        const locationsData = [
+            { id: 'meat', name: '凍肉店', x: 20, y: 20, icon: '🥩' },
+            { id: 'office', name: '辦公室', x: 50, y: 20, icon: '🏢' },
+            { id: 'mall', name: '商場', x: 80, y: 20, icon: '🛍️' },
+            { id: 'tutor', name: '補習社', x: 80, y: 50, icon: '📚' },
+            { id: 'pharmacy', name: '藥房', x: 20, y: 50, icon: '💊' },
+            { id: 'police', name: '警署', x: 50, y: 50, icon: '👮' },
+            { id: 'shoes', name: '鞋店', x: 20, y: 80, icon: '👞' },
+            { id: 'furniture', name: '家具店', x: 80, y: 80, icon: '🛋️' },
+            { id: 'bus', name: '巴士站', x: 50, y: 80, icon: '🚏' },
+            { id: 'post', name: '郵政局', x: 35, y: 65, icon: '📮' },
+            { id: 'candy', name: '糖果店', x: 65, y: 65, icon: '🍬' }
+        ];
+
+        let currentLevel = 1;
+        let questions = [];
+        let currentQuestionIndex = 0;
+        let score = 0;
+
+        // DOM Elements
+        const mapArea = document.getElementById('map-area');
+        const locationsLayer = document.getElementById('locations-layer');
+        const compass = document.getElementById('compass');
+        const compassRose = document.getElementById('compass-rose');
+        
+        const quizArea = document.getElementById('quiz-area');
+        const introArea = document.getElementById('intro-area');
+        const resultArea = document.getElementById('result-area');
+        
+        const questionText = document.getElementById('question-text');
+        const optionsContainer = document.getElementById('options-container');
+        const feedbackArea = document.getElementById('feedback-area');
+        const feedbackText = document.getElementById('feedback-text');
+        const nextBtn = document.getElementById('next-btn');
+        const scoreSpan = document.getElementById('score');
+        const qCurrentSpan = document.getElementById('q-current');
+        
+        const btnLevel1 = document.getElementById('btn-level-1');
+        const btnLevel2 = document.getElementById('btn-level-2');
+
+        // 初始化地圖標記
+        function initMap() {
+            locationsLayer.innerHTML = '';
+            locationsData.forEach(loc => {
+                const el = document.createElement('div');
+                el.className = 'location';
+                el.style.left = `${loc.x}%`;
+                el.style.top = `${loc.y}%`;
+                el.dataset.id = loc.id;
+                
+                el.innerHTML = `
+                    <div class="location-icon">${loc.icon}</div>
+                    <div class="location-name">${loc.name}</div>
+                `;
+                
+                // 點擊地點自動將指北針吸附過去
+                el.addEventListener('click', () => {
+                    const mapRect = mapArea.getBoundingClientRect();
+                    const locRect = el.getBoundingClientRect();
+                    const compassRect = compass.getBoundingClientRect();
+                    
+                    // 計算相對地圖的百分比位置或絕對像素
+                    let leftPx = (locRect.left - mapRect.left) + (locRect.width / 2) - (compassRect.width / 2);
+                    let topPx = (locRect.top - mapRect.top) + (locRect.height / 2) - (compassRect.height / 2);
+                    
+                    compass.style.left = `${leftPx}px`;
+                    compass.style.top = `${topPx}px`;
+                });
+
+                locationsLayer.appendChild(el);
+            });
+        }
+
+        // --- 拖曳邏輯 (支持滑鼠與 iPad/iPhone 觸控) ---
+        let isDragging = false;
+        let startX, startY, startLeft, startTop;
+
+        compass.addEventListener("touchstart", dragStart, {passive: false});
+        compass.addEventListener("touchend", dragEnd, {passive: false});
+        compass.addEventListener("touchmove", drag, {passive: false});
+
+        compass.addEventListener("mousedown", dragStart);
+        document.addEventListener("mouseup", dragEnd);
+        document.addEventListener("mousemove", drag);
+
+        function dragStart(e) {
+            if (e.target.closest('#compass')) {
+                isDragging = true;
+                // 獲取當前指北針相對於 mapArea 的左上角坐標
+                startLeft = compass.offsetLeft;
+                startTop = compass.offsetTop;
+                
+                if (e.type === "touchstart") {
+                    startX = e.touches[0].clientX;
+                    startY = e.touches[0].clientY;
+                } else {
+                    startX = e.clientX;
+                    startY = e.clientY;
+                }
+            }
+        }
+
+        function dragEnd() {
+            isDragging = false;
+        }
+
+        function drag(e) {
+            if (isDragging) {
+                e.preventDefault(); // 防止螢幕滾動
+                
+                let clientX, clientY;
+                if (e.type === "touchmove") {
+                    clientX = e.touches[0].clientX;
+                    clientY = e.touches[0].clientY;
+                } else {
+                    clientX = e.clientX;
+                    clientY = e.clientY;
+                }
+
+                let dx = clientX - startX;
+                let dy = clientY - startY;
+
+                let newLeft = startLeft + dx;
+                let newTop = startTop + dy;
+
+                // 邊界限制 (防止指北針被拖出地圖)
+                const maxLeft = mapArea.clientWidth - compass.clientWidth;
+                const maxTop = mapArea.clientHeight - compass.clientHeight;
+
+                newLeft = Math.max(0, Math.min(newLeft, maxLeft));
+                newTop = Math.max(0, Math.min(newTop, maxTop));
+
+                compass.style.left = `${newLeft}px`;
+                compass.style.top = `${newTop}px`;
+            }
+        }
+
+        // --- 題目生成邏輯 ---
+        function getDirection(from, to) {
+            const dx = to.x - from.x;
+            const dy = to.y - from.y;
+            if (Math.abs(dx) > Math.abs(dy)) {
+                return dx > 0 ? '東' : '西';
+            } else {
+                return dy > 0 ? '南' : '北';
+            }
+        }
+
+        function adjustDirectionForRotation(dir, angle) {
+            const dirs = ['北', '東', '南', '西'];
+            let idx = dirs.indexOf(dir);
+            // 角度轉為索引偏移 (90度=1, 180度=2, 270度=3)
+            let shift = angle / 90;
+            let newIdx = (idx - shift + 4) % 4; 
+            return dirs[newIdx];
+        }
+
+        function generateQuestions(level) {
+            let generated = [];
+            const validPairs = [];
+            
+            // 找出直線對應的地點
+            for (let i = 0; i < locationsData.length; i++) {
+                for (let j = 0; j < locationsData.length; j++) {
+                    if (i === j) continue;
+                    const from = locationsData[i];
+                    const to = locationsData[j];
+                    if (Math.abs(from.x - to.x) < 5 || Math.abs(from.y - to.y) < 5) {
+                        validPairs.push({from, to});
+                    }
+                }
+            }
+
+            // 隨機洗牌
+            validPairs.sort(() => Math.random() - 0.5);
+
+            for (let pair of validPairs) {
+                if (generated.length >= 5) break;
+
+                const baseDir = getDirection(pair.from, pair.to);
+                
+                // 難度二：每一題獨立生成一個隨機旋轉角度
+                let qRotation = 0;
+                if (level === 2) {
+                    const angles = [90, 180, 270];
+                    qRotation = angles[Math.floor(Math.random() * angles.length)];
+                }
+
+                const finalDir = adjustDirectionForRotation(baseDir, qRotation);
+
+                // 檢查重複 (起點終點不可相同)
+                const isDuplicate = generated.some(q => q.from.id === pair.from.id && q.to.id === pair.to.id);
+                
+                if (!isDuplicate) {
+                    generated.push({
+                        from: pair.from,
+                        to: pair.to,
+                        answer: finalDir,
+                        rotation: qRotation,
+                        text: `爸爸從「<span class="text-[#1976d2]">${pair.from.name}</span>」向 ＿＿＿＿ 方走，會到達「<span class="text-[#388e3c]">${pair.to.name}</span>」。`
+                    });
+                }
+            }
+            return generated;
+        }
+
+        // --- 遊戲流程 ---
+        function startGame(level) {
+            currentLevel = level;
+            score = 0;
+            currentQuestionIndex = 0;
+            scoreSpan.innerText = score;
+            
+            // UI 切換
+            btnLevel1.classList.remove('active-level', 'opacity-70');
+            btnLevel2.classList.remove('active-level', 'opacity-70');
+            if(level === 1) {
+                btnLevel1.classList.add('active-level');
+                btnLevel2.classList.add('opacity-70');
+            } else {
+                btnLevel2.classList.add('active-level');
+                btnLevel1.classList.add('opacity-70');
+            }
+
+            introArea.classList.add('hidden');
+            resultArea.classList.add('hidden');
+            quizArea.classList.remove('hidden');
+
+            initMap();
+            questions = generateQuestions(level);
+            displayQuestion();
+        }
+
+        function displayQuestion() {
+            const q = questions[currentQuestionIndex];
+            qCurrentSpan.innerText = currentQuestionIndex + 1;
+            questionText.innerHTML = q.text.replace('＿＿＿＿', '<span class="text-[#d32f2f] border-b-4 border-dashed border-[#d32f2f] px-4 mx-2 inline-block min-w-[3em]">&nbsp;?&nbsp;</span>');
+            
+            // 重置指北針位置到預設角落 (5%, 5%) 以防迷失
+            compass.style.left = '5%';
+            compass.style.top = '5%';
+
+            // 應用這題專屬的指北針旋轉
+            compassRose.style.transform = `rotate(${q.rotation}deg)`;
+            
+            // 添加小動畫提醒指北針已改變
+            compassRose.animate([
+                { transform: `rotate(${q.rotation - 10}deg)` },
+                { transform: `rotate(${q.rotation + 10}deg)` },
+                { transform: `rotate(${q.rotation}deg)` }
+            ], { duration: 400, easing: 'ease-in-out' });
+
+            // 重置按鈕
+            const btns = optionsContainer.querySelectorAll('button');
+            btns.forEach(btn => {
+                btn.className = 'answer-btn py-3 md:py-4 rounded-xl text-xl md:text-2xl shadow-sm';
+                btn.disabled = false;
+            });
+            
+            optionsContainer.classList.remove('hidden');
+            feedbackArea.classList.add('hidden');
+            nextBtn.classList.add('hidden');
+        }
+
+        function checkAnswer(selectedDir) {
+            const q = questions[currentQuestionIndex];
+            const isCorrect = selectedDir === q.answer;
+            
+            const btns = optionsContainer.querySelectorAll('button');
+            btns.forEach(btn => {
+                btn.disabled = true;
+                if (btn.innerText === q.answer) {
+                    btn.classList.add('correct');
+                } else if (btn.innerText === selectedDir && !isCorrect) {
+                    btn.classList.add('wrong');
+                } else {
+                    btn.classList.add('opacity-50');
+                }
+            });
+
+            feedbackArea.classList.remove('hidden');
+            nextBtn.classList.remove('hidden');
+            
+            if (isCorrect) {
+                score++;
+                scoreSpan.innerText = score;
+                feedbackText.innerHTML = '🎉 答對了！太棒了！';
+                feedbackText.className = 'text-xl md:text-2xl font-bold mb-2 text-green-600';
+            } else {
+                feedbackText.innerHTML = `❌ 不對喔！正確答案是「${q.answer}」方。`;
+                feedbackText.className = 'text-xl md:text-2xl font-bold mb-2 text-red-600';
+                
+                // 動態提示起點
+                const fromEl = Array.from(locationsLayer.children).find(el => el.dataset.id === q.from.id);
+                if(fromEl) {
+                    fromEl.animate([
+                        { transform: 'translate(-50%, -50%) scale(1)' },
+                        { transform: 'translate(-50%, -50%) scale(1.3)' },
+                        { transform: 'translate(-50%, -50%) scale(1)' }
+                    ], { duration: 500, iterations: 3 });
+                }
+            }
+        }
+
+        function nextQuestion() {
+            currentQuestionIndex++;
+            if (currentQuestionIndex < questions.length) {
+                displayQuestion();
+            } else {
+                showResult();
+            }
+        }
+
+        function showResult() {
+            quizArea.classList.add('hidden');
+            resultArea.classList.remove('hidden');
+            
+            document.getElementById('final-score').innerText = score;
+            
+            const msg = document.getElementById('result-message');
+            if (score === 5) {
+                msg.innerText = '🏆 完美！你是真正的方向大師！';
+            } else if (score >= 3) {
+                msg.innerText = '🌟 做得好！你已經掌握了基本的方向感！';
+            } else {
+                msg.innerText = '💪 繼續努力！多運用指北針對準起點看看！';
+            }
+        }
+
+        function resetGame() {
+            btnLevel1.classList.remove('active-level', 'opacity-70');
+            btnLevel2.classList.remove('active-level', 'opacity-70');
+            resultArea.classList.add('hidden');
+            introArea.classList.remove('hidden');
+            
+            compassRose.style.transform = `rotate(0deg)`;
+            compass.style.left = '5%';
+            compass.style.top = '5%';
+        }
+
+        // 初始化佈景
+        initMap();
+    </script>
+</body>
+</html>
